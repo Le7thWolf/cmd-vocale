@@ -21,6 +21,10 @@ jobs:
             .buildozer
           key: buildozer-${{ hashFiles('buildozer.spec') }}
       - run: pip install --upgrade pip buildozer "cython<3" virtualenv
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
       - run: buildozer -v android debug
       - uses: actions/upload-artifact@v4
         with:
