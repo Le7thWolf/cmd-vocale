@@ -1,5 +1,6 @@
 models/*
 !models/.gitkeep
+model/
 __pycache__/
 .buildozer/
 bin/

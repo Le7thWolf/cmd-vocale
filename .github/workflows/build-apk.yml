@@ -14,6 +14,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config \
             zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev
+      - name: Modèle vocal français (Vosk, ~40 Mo)
+        run: |
+          curl -L -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip
+          unzip -q model.zip
+          mv vosk-model-small-fr-0.22 model
+          rm model.zip
       - uses: actions/cache@v4
         with:
           path: |
