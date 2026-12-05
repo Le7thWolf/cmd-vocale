@@ -15,6 +15,27 @@ import org.vosk.android.SpeechService;
  * Cela évite les « proxys » pyjnius (PythonJavaClass), introuvables dans l'APK.
  */
 public class VoiceBridge implements RecognitionListener {
+    private static final VoiceBridge I = new VoiceBridge();
+
+    /** Seul point d'entrée appelé depuis Python : texte en entrée, texte en sortie. */
+    public static String call(String cmd) {
+        String[] p = cmd.split("\u001f", -1);
+        try {
+            switch (p[0]) {
+                case "load":    I.load(p[1]); return "ok";
+                case "listen":  I.listen(p[1], Integer.parseInt(p[2])); return "ok";
+                case "stop":    I.stop(); return "ok";
+                case "initTts": I.initTts(); return "ok";
+                case "say":     I.say(p[1]); return "ok";
+                case "status":  return I.status;
+                case "result":  return I.lastResult == null ? "" : I.lastResult;
+                default:        return "error:commande inconnue " + p[0];
+            }
+        } catch (Throwable e) {
+            return "error:" + e;
+        }
+    }
+
     public volatile String status = "idle";   // idle | listening | result | timeout | error
     public volatile String lastResult = null;
 
@@ -48,7 +69,8 @@ public class VoiceBridge implements RecognitionListener {
         }
     }
 
-    public void initTts(Context ctx) {
+    public void initTts() {
+        Context ctx = org.kivy.android.PythonActivity.mActivity;
         tts = new TextToSpeech(ctx, new TextToSpeech.OnInitListener() {
             @Override
             public void onInit(int s) {

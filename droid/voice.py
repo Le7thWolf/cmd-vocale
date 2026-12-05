@@ -1,6 +1,8 @@
 """Micro hors ligne (Vosk) + confirmation vocale, via le pont Java VoiceBridge.
 
-Python n'appelle que des méthodes Java et lit des champs : aucun proxy pyjnius.
+pyjnius ne retrouve pas les classes de l'application avec son chargeur par défaut.
+On récupère donc le chargeur de classes de l'activité, et on appelle UNE méthode
+statique Java (VoiceBridge.call) par réflexion, en n'échangeant que du texte.
 Inerte sur PC : AVAILABLE = False.
 """
 try:
@@ -10,35 +12,45 @@ try:
 except ImportError:
     AVAILABLE = False
 
-_bridge = None
+_SEP = "\x1f"
+_method = None
 
 
-def _get():
-    global _bridge
-    if _bridge is None:
-        _bridge = autoclass("org.lixploit.cmdvocal.VoiceBridge")()
-    return _bridge
+def _call(*parts) -> str:
+    global _method
+    if _method is None:
+        activity = autoclass("org.kivy.android.PythonActivity").mActivity
+        cls = activity.getClassLoader().loadClass("org.lixploit.cmdvocal.VoiceBridge")
+        for m in cls.getMethods():
+            if m.getName() == "call":
+                _method = m
+                break
+        if _method is None:
+            raise RuntimeError("VoiceBridge.call introuvable")
+    res = _method.invoke(None, [_SEP.join(str(p) for p in parts)])
+    res = res if isinstance(res, str) else str(res)
+    if res.startswith("error:"):
+        raise RuntimeError(res)
+    return res
 
 
 def init_tts() -> None:
     if AVAILABLE:
-        activity = autoclass("org.kivy.android.PythonActivity").mActivity
-        _get().initTts(activity)
+        _call("initTts")
 
 
 def say(text: str) -> None:
     """Parle si une voix française est disponible, sinon reste silencieux."""
     if AVAILABLE:
         try:
-            _get().say(text)
+            _call("say", text)
         except Exception:
             pass
 
 
 class Voice:
     def __init__(self, model_dir: str):
-        self.bridge = _get()
-        self.bridge.load(model_dir)  # lent (quelques secondes)
+        _call("load", model_dir)  # lent (quelques secondes)
         self._event = None
         self._on_text = None
 
@@ -46,23 +58,23 @@ class Voice:
         """on_text(texte) ou on_text(None) si rien entendu / erreur."""
         self.stop()
         self._on_text = on_text
-        self.bridge.listen(grammar_json, timeout_ms)
+        _call("listen", grammar_json, timeout_ms)
         self._event = Clock.schedule_interval(self._poll, 0.2)
 
     def _poll(self, dt):
-        status = self.bridge.status
+        status = _call("status")
         if status == "listening":
             return
-        text = self.bridge.lastResult if status == "result" else None
+        text = _call("result") if status == "result" else None
         self.stop()
         if self._on_text:
-            self._on_text(text)
+            self._on_text(text or None)
 
     def stop(self) -> None:
         if self._event is not None:
             self._event.cancel()
             self._event = None
         try:
-            self.bridge.stop()
+            _call("stop")
         except Exception:
             pass
