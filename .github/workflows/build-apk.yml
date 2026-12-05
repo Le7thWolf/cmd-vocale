@@ -26,12 +26,27 @@ jobs:
             ~/.buildozer
             .buildozer
           key: buildozer-${{ hashFiles('buildozer.spec') }}
+      - name: Inclure tous les fichiers du modèle dans l'APK
+        run: |
+          # Buildozer n'embarque que les extensions listées : on les déduit du modèle lui-même.
+          echo "--- Contenu du modèle :"; find model -type f | sort; du -sh model
+          EXTS=$(find model -type f -name '*.*' | sed 's/.*\.//' | sort -u | paste -sd, -)
+          echo "--- Extensions du modèle : $EXTS"
+          echo "--- Fichiers SANS extension (non embarqués) :"; find model -type f ! -name '*.*'
+          sed -i "s/^source.include_exts = .*/source.include_exts = py,png,jpg,kv,atlas,${EXTS}/" buildozer.spec
+          grep -n "include_exts" buildozer.spec
       - run: pip install --upgrade pip buildozer "cython<3" virtualenv
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
       - run: buildozer -v android debug
+      - name: Vérifie que le modèle est bien dans l'APK
+        run: |
+          APK=$(ls bin/*.apk | head -1)
+          SIZE=$(unzip -l "$APK" | awk '/assets\/private.tar/ {print $1}')
+          echo "Taille de assets/private.tar : $SIZE octets"
+          test "${SIZE:-0}" -gt 20000000 || { echo "ERREUR : le modèle n'est pas dans l'APK"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: cmd-vocal-apk
