@@ -1,6 +1,5 @@
 """CMD Vocal — V0.2 : commande vocale hors ligne (ou tapée) -> confirmation parlée -> appel."""
 import os
-import threading
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -22,6 +21,7 @@ class Root(BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(orientation="vertical", padding=24, spacing=16, **kwargs)
         self.voice = None
+        self.voice_ready = False
         self.out = Label(text="Écris ou dis : appelle Maman", halign="center")
         self.out.bind(size=lambda w, s: setattr(w, "text_size", (w.width, None)))
         self.field = TextInput(hint_text="appelle …", multiline=False,
@@ -35,16 +35,28 @@ class Root(BoxLayout):
             self.add_widget(w)
         if voice.AVAILABLE:
             self.out.text = "Chargement du modèle vocal…"
-            threading.Thread(target=self._load_voice, daemon=True).start()
+            # Java depuis le thread principal uniquement (pyjnius échoue dans un thread Python)
+            Clock.schedule_once(self._load_voice, 0.6)
 
-    def _load_voice(self):
+    def _load_voice(self, dt):
         try:
-            voice.init_tts()
             self.voice = voice.Voice(MODEL_DIR)
-            msg = "Prêt. Touche PARLER et dis : appelle Maman"
-        except Exception as e:  # modèle absent, classes Vosk introuvables…
-            msg = f"Micro indisponible : {e}"
-        Clock.schedule_once(lambda dt: setattr(self.out, "text", msg), 0)
+        except Exception as e:
+            self.out.text = f"Micro indisponible : {e}"
+            return
+        Clock.schedule_interval(self._check_ready, 0.5)  # le modèle se charge en tâche de fond
+
+    def _check_ready(self, dt):
+        try:
+            ready = self.voice.ready()
+        except Exception as e:
+            self.voice = None
+            self.out.text = f"Micro indisponible : {e}"
+            return False
+        if ready:
+            self.voice_ready = True
+            self.out.text = "Prêt. Touche PARLER et dis : appelle Maman"
+            return False  # arrête la vérification
 
     def _contacts(self):
         contacts = caller.get_contacts()
@@ -53,7 +65,7 @@ class Root(BoxLayout):
         return contacts
 
     def listen(self, *_):
-        if not self.voice:
+        if not (self.voice and self.voice_ready):
             self.out.text = "Le micro n'est pas prêt (modèle en chargement ou absent)."
             return
         contacts = self._contacts()
@@ -65,7 +77,8 @@ class Root(BoxLayout):
 
     def on_heard(self, text):
         if not text:
-            self.out.text = "Je n'ai rien entendu. Touche PARLER."
+            err = self.voice.error if self.voice else ""
+            self.out.text = f"Erreur micro : {err}" if err else "Je n'ai rien entendu. Touche PARLER."
             return
         self.field.text = text
         self.process(text, spoken=True)
